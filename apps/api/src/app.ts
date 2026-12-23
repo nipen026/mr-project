@@ -869,6 +869,11 @@ export async function buildApp(
       400,
       "Tracking interval must be 15–900 seconds",
     );
+    assert(
+      p.trackingStartHour < p.trackingEndHour && p.trackingStartHour <= 23,
+      400,
+      "Tracking must start before it ends (hours 0–24)",
+    );
     return mutate(r, async () => {
       await store.run(
         "UPDATE tenants SET policies=? WHERE id=?",

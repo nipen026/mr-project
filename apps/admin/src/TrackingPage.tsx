@@ -14,6 +14,17 @@ import {
 } from "./ui";
 import { DateField, SelectField } from "./controls";
 import { RouteReplay } from "./RouteReplay";
+const hm = (iso: string) =>
+  new Date(iso).toLocaleTimeString("en-IN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Asia/Kolkata",
+  });
+const gapReason: Record<string, string> = {
+  phone_off: "Phone switched off or app stopped",
+  gps_off: "GPS / location turned off",
+  no_data: "No data received (phone off or no signal)",
+};
 export function TrackingPage() {
   const { workspace, version } = useWorkspace();
   const users = workspace.users.filter((u) => u.role === "rep");
@@ -102,9 +113,24 @@ export function TrackingPage() {
                 }
               />
               <Metric
+                label="Break time"
+                value={data.summary.breakMinutes + " min"}
+                hint={`${data.summary.visitMinutes} min at customers`}
+              />
+              <Metric
+                label="Phone off / no data"
+                value={
+                  data.summary.phoneOffMinutes +
+                  data.summary.gpsOffMinutes +
+                  data.summary.noDataMinutes +
+                  " min"
+                }
+                hint={`${data.summary.offlineCapturedPoints} points saved offline and synced later`}
+              />
+              <Metric
                 label="Recorded gaps"
                 value={data.gaps.length}
-                hint="Reason may be unknown"
+                hint="Phone off, GPS off or no data"
               />
             </div>
             <div className="tracking-grid">
@@ -156,11 +182,19 @@ export function TrackingPage() {
                     </dd>
                   </div>
                 </dl>
+                <p className="muted">
+                  Tracking window {hm(data.window.from)} – {hm(data.window.to)}
+                </p>
                 {data.gaps.map((g: any, i: number) => (
                   <Notice key={i} tone="warning">
-                    {new Date(g.from).toLocaleTimeString()} –{" "}
-                    {new Date(g.to).toLocaleTimeString()} · {g.minutes} minute
-                    gap
+                    {hm(g.from)} – {hm(g.to)} · {g.minutes} min ·{" "}
+                    {gapReason[g.reason]}
+                  </Notice>
+                ))}
+                {data.offlineSyncs.map((o: any, i: number) => (
+                  <Notice key={"o" + i} tone="info">
+                    {hm(o.from)} – {hm(o.to)} · {o.points} points captured
+                    without network, synced at {hm(o.syncedAt)}
                   </Notice>
                 ))}
                 {data.events.map((e: any) => (
@@ -174,6 +208,42 @@ export function TrackingPage() {
             </div>
           </>
         )
+      )}
+      {data && (
+        <section className="card no-padding">
+          <div className="card-heading">
+            <h3>Stops & breaks</h3>
+            <span className="muted">
+              Stays of {workspace.policies.breakMinMinutes}+ minutes
+            </span>
+          </div>
+          {data.stops.length ? (
+            <Table
+              rows={data.stops}
+              columns={[
+                {
+                  key: "from",
+                  label: "Time",
+                  render: (r: any) => hm(r.from) + " – " + hm(r.to),
+                },
+                { key: "minutes", label: "Minutes" },
+                { key: "place", label: "Place" },
+                {
+                  key: "kind",
+                  label: "Type",
+                  render: (r: any) => (
+                    <Badge status={r.kind === "visit" ? "Customer visit" : "Break"} />
+                  ),
+                },
+              ]}
+            />
+          ) : (
+            <Empty
+              title="No stops recorded"
+              body="No stay longer than the break threshold was detected in the tracking window."
+            />
+          )}
+        </section>
       )}
       {overview && (
         <section className="card no-padding">

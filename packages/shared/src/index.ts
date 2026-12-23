@@ -559,6 +559,10 @@ export const defaultPolicies = {
   taPerKm: 3.5,
   weeklyOffDay: 0,
   trackingIntervalSeconds: 60,
+  trackingStartHour: 11,
+  trackingEndHour: 24,
+  breakMinMinutes: 10,
+  stopRadiusMeters: 75,
   retentionDays: 180,
 };
 export const money = (value: number) =>

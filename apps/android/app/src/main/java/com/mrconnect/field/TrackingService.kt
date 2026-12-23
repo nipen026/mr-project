@@ -29,6 +29,73 @@ class FieldApplication : Application() {
                     .build(),
             )
         channels(this)
+        runCatching { scheduleShiftReminder(this) }
+    }
+}
+
+private val india = java.time.ZoneId.of("Asia/Kolkata")
+
+/** Queues the next tracking-start reminder at the company start hour (default 11:00 India time). */
+fun scheduleShiftReminder(context: Context, startHour: Long = -1) {
+    val hour =
+        if (startHour >= 0) startHour
+        else
+            Repository(context)
+                .cached()
+                ?.optJSONObject("policies")
+                ?.optLong("trackingStartHour", 11) ?: 11L
+    val now = java.time.ZonedDateTime.now(india)
+    var at = now.toLocalDate().atStartOfDay(india).plusHours(hour)
+    if (!at.isAfter(now)) at = at.plusDays(1)
+    WorkManager.getInstance(context)
+        .enqueueUniqueWork(
+            "shift-reminder",
+            ExistingWorkPolicy.REPLACE,
+            OneTimeWorkRequestBuilder<ShiftReminderWorker>()
+                .setInitialDelay(java.time.Duration.between(now, at))
+                .build(),
+        )
+}
+
+class ShiftReminderWorker(context: Context, params: WorkerParameters) :
+    CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val repo = Repository(applicationContext)
+        val policies = repo.cached()?.optJSONObject("policies")
+        val offDay = policies?.optInt("weeklyOffDay", 0) ?: 0
+        val today = java.time.ZonedDateTime.now(india).dayOfWeek.value % 7
+        // Remind only signed-in people who have not started a shift, and not on the weekly off day
+        if (repo.vault.token.isNotEmpty() && repo.vault.shift.isEmpty() && today != offDay) {
+            channels(applicationContext)
+            val open =
+                PendingIntent.getActivity(
+                    applicationContext,
+                    4,
+                    Intent(applicationContext, MainActivity::class.java),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                )
+            try {
+                applicationContext
+                    .getSystemService(NotificationManager::class.java)
+                    .notify(
+                        44,
+                        NotificationCompat.Builder(applicationContext, "resume")
+                            .setSmallIcon(android.R.drawable.ic_menu_mylocation)
+                            .setContentTitle("Time to start your work shift")
+                            .setContentText(
+                                "Submit today's day plan, then tap Start shift so your visits and route are recorded."
+                            )
+                            .setContentIntent(open)
+                            .setAutoCancel(true)
+                            .build(),
+                    )
+            } catch (_: SecurityException) {}
+        }
+        scheduleShiftReminder(
+            applicationContext,
+            policies?.optLong("trackingStartHour", 11) ?: 11L,
+        )
+        return Result.success()
     }
 }
 
@@ -130,9 +197,9 @@ class TrackingService : Service(), LocationListener {
                     }
                     if (
                         repo.vault.shiftStarted.isNotEmpty() &&
-                            Instant.now().toEpochMilli() -
+                            (Instant.now().toEpochMilli() -
                                 Instant.parse(repo.vault.shiftStarted).toEpochMilli() >
-                                16 * 3600000L
+                                16 * 3600000L || pastWindowEnd())
                     ) {
                         val shift = repo.vault.shift
                         repo.db.enqueue(
@@ -155,6 +222,16 @@ class TrackingService : Service(), LocationListener {
             stopSelf()
         }
         return START_STICKY
+    }
+
+    /** Company tracking window (default 11:00 to midnight, India time) has ended for this shift. */
+    private fun pastWindowEnd(): Boolean {
+        val endHour =
+            repo.cached()?.optJSONObject("policies")?.optLong("trackingEndHour", 24) ?: 24L
+        val zone = java.time.ZoneId.of("Asia/Kolkata")
+        val day = Instant.parse(repo.vault.shiftStarted).atZone(zone).toLocalDate()
+        val end = day.atStartOfDay(zone).plusHours(endHour).toInstant()
+        return Instant.now().isAfter(end)
     }
 
     override fun onLocationChanged(location: Location) {

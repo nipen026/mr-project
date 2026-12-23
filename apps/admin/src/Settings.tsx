@@ -24,6 +24,10 @@ const policyLabels: Record<string, string> = {
   outstationDA: "Outstation DA (₹)",
   taPerKm: "TA per km (₹)",
   trackingIntervalSeconds: "Tracking interval (seconds)",
+  trackingStartHour: "Tracking starts at (hour, 0–23; 11 = 11 AM)",
+  trackingEndHour: "Tracking ends at (hour, 24 = midnight)",
+  breakMinMinutes: "Count a stop as a break after (minutes)",
+  stopRadiusMeters: "Stop radius (m) — staying within this counts as stopped",
   retentionDays: "Location retention period (days)",
 };
 const policyGroups: { title: string; help: string; keys: string[] }[] = [
@@ -51,7 +55,14 @@ const policyGroups: { title: string; help: string; keys: string[] }[] = [
   {
     title: "Location tracking",
     help: "How often phones report their position and how long points are kept.",
-    keys: ["trackingIntervalSeconds", "retentionDays"],
+    keys: [
+      "trackingIntervalSeconds",
+      "trackingStartHour",
+      "trackingEndHour",
+      "breakMinMinutes",
+      "stopRadiusMeters",
+      "retentionDays",
+    ],
   },
 ];
 const weekdays = [

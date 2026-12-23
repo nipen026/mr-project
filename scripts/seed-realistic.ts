@@ -846,7 +846,7 @@ async function build() {
       const mine = customers.filter((c) => c.assignedTo === rep.id);
       const want = date === TODAY ? int(0, 4) : int(5, 9);
       const list: Visit[] = [];
-      let minute = 9 * 60 + 40 + int(0, 20);
+      let minute = 11 * 60 + 5 + int(0, 15);
       for (let i = 0; i < want; i++) {
         const weights = mine.map((c) =>
           Math.max(0.2, c.freq * 3 - (visited.get(c.id) || 0)),
@@ -1389,8 +1389,8 @@ async function build() {
       const visits = (visitsByRepDay.get(rep.id + date) || []).sort((a, b) =>
         a.at.localeCompare(b.at),
       );
-      const startMs = Date.parse(ist(date, 9, 30));
-      const endMs = Date.parse(ist(date, 18, 0));
+      const startMs = Date.parse(ist(date, 11, 0));
+      const endMs = Date.parse(ist(date, 19, 30));
       const isToday = date === TODAY;
       if (isToday && NOW < startMs) continue;
       const open = isToday && NOW < endMs;
@@ -1420,11 +1420,50 @@ async function build() {
           { t: t + 18 * 60000, lat: v.customer.lat, lng: v.customer.lng },
         );
       }
+      // a tea / lunch break between two visits, away from any customer
+      for (let i = 0; i + 1 < visits.length; i++) {
+        const cur = Date.parse(visits[i].at),
+          next = Date.parse(visits[i + 1].at);
+        if (next - cur >= 60 * 60000 && chance(0.8)) {
+          const lat = visits[i].customer.lat + 0.0035,
+            lng = visits[i].customer.lng + 0.0028;
+          way.push(
+            { t: cur + 22 * 60000, lat, lng },
+            { t: cur + 22 * 60000 + int(14, 24) * 60000, lat, lng },
+          );
+          break;
+        }
+      }
       way.push({ t: endMs, lat: h.lat, lng: h.lng });
+      way.sort((a, b) => a.t - b.t);
+      const repNo = reps.indexOf(rep);
+      // scenario A: phone switched off 15:00-15:50, auto-resumes when switched on
+      const offFrom = Date.parse(ist(date, 15, 0)),
+        offTo = Date.parse(ist(date, 15, 50));
+      // scenario B: no network 12:40-13:25, fixes saved on the phone and synced later
+      const netFrom = Date.parse(ist(date, 12, 40)),
+        netTo = Date.parse(ist(date, 13, 25));
+      const phoneOff = repNo % 3 === 0 && lastMs > offTo;
+      const noNet = repNo % 3 === 1 && lastMs > netTo + 300000;
+      if (phoneOff)
+        for (const [event, at] of [
+          ["service_stopped", offFrom - 60000],
+          ["reboot_detected", offTo - 60000],
+          ["service_started", offTo],
+        ] as const)
+          add(
+            "device_events",
+            id(),
+            TENANT,
+            rep.id,
+            shiftId,
+            event,
+            new Date(at).toISOString(),
+          );
       for (
         let t = startMs, battery = 100;
         t <= lastMs;
-        t += int(240, 360) * 1000, battery = Math.max(12, battery - 1)
+        t += int(90, 180) * 1000, battery = Math.max(12, battery - 1)
       ) {
         let k = 0;
         while (k < way.length - 2 && way[k + 1].t < t) k++;
@@ -1434,6 +1473,8 @@ async function build() {
           b.t === a.t ? 1 : Math.min(1, Math.max(0, (t - a.t) / (b.t - a.t)));
         const lat = a.lat + (b.lat - a.lat) * f + (rnd() - 0.5) * 0.0004;
         const lng = a.lng + (b.lng - a.lng) * f + (rnd() - 0.5) * 0.0004;
+        if (phoneOff && t >= offFrom && t < offTo) continue;
+        const delayed = noNet && t >= netFrom && t < netTo;
         add(
           "points",
           id(),
@@ -1441,7 +1482,9 @@ async function build() {
           rep.id,
           shiftId,
           new Date(t).toISOString(),
-          new Date(t + int(1, 20) * 1000).toISOString(),
+          new Date(
+            delayed ? netTo + int(60, 240) * 1000 : t + int(1, 20) * 1000,
+          ).toISOString(),
           lat,
           lng,
           int(6, 38),
@@ -1597,6 +1640,7 @@ const columns: Record<string, string[]> = {
     "battery",
     "mocked",
   ],
+  device_events: ["id", "tenant_id", "user_id", "shift_id", "event", "observed_at"],
   support_requests: [
     "id",
     "tenant_id",
@@ -1625,6 +1669,7 @@ const writeOrder = [
   "inventory",
   "shifts",
   "points",
+  "device_events",
   "support_requests",
 ];
 async function main() {
